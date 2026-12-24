@@ -6,7 +6,7 @@ import { firebaseConfig } from "./firebase-config.js";
 import {
   DOW, DOW_ORDER, MAX_AHEAD, slotsFor, slotList, teachersWithSlots, teacherName,
   kstToday, kstNowHM, addDays, weekKey, shiftMonth, parseDate, esc,
-  memberKey, passInfo, PASS_STATE, dotDate, canCancel, canCancelAny, CANCEL_HOURS, slotCost, isOpenDate, opensOn, isOff
+  memberKey, passInfo, PASS_STATE, dotDate, canCancel, canCancelAny, CANCEL_HOURS, bookingWindowProblem, slotCost, isOpenDate, opensOn, isOff, CATS, catOf
 } from "./schedule.js";
 
 const app = initializeApp(firebaseConfig);
@@ -20,7 +20,7 @@ let weekStart = thisWeek;
 let selDate = today;
 let uid = null;
 let sched = null, schedLoaded = false;
-let teacherFilter = 'all', timeFilter = 'all', classFilter = 'all', showFull = true;
+let teacherFilter = 'all', timeFilter = 'all', classFilter = 'all', catFilter = 'all', showFull = true;
 let openSlot = null;
 let taken = {};      // "날짜_수업" -> Set(좌석번호)
 let rooms = {};      // 그날만 바뀐 강의실 { '날짜_수업': '301호' }
@@ -60,6 +60,7 @@ async function hash(s) {
 
 const isEnded = (date, slot) => date < today || (date === today && slot.end <= kstNowHM());
 function passes(slot) {
+  if (catFilter !== 'all' && catOf(slot) !== catFilter) return false;
   if (teacherFilter !== 'all' && slot.teacher !== teacherFilter) return false;
   if (classFilter !== 'all' && slot.name !== classFilter) return false;
   if (timeFilter !== 'all' && bucket(slot.start) !== timeFilter) return false;
@@ -121,7 +122,7 @@ function passProblem(date, cost) {
   if (memberStatus === 'loading' || memberStatus === 'none') return '수강권을 불러오는 중입니다. 잠시 후 다시 눌러주세요.';
   if (memberStatus !== 'ok' || !member) return '등록된 수강생이 아닙니다. 위에서 수강권을 다시 확인하거나 학원에 문의해주세요.';
   if (date < member.start || date > member.end) return '수강 기간(' + dotDate(member.start) + ' – ' + dotDate(member.end) + ') 안의 수업만 예약할 수 있어요.';
-  if ((member.credits || 0) < cost) return (member.credits || 0) < 1 ? '남은 횟수가 없습니다. 학원에 문의해주세요.' : '이 수업은 ' + cost + '회가 차감되는데 남은 횟수가 ' + (member.credits || 0) + '회예요. 학원에 문의해주세요.';
+  if ((member.credits || 0) < cost) return (member.credits || 0) <= 0 ? '남은 횟수가 없습니다. 학원에 문의해주세요.' : '이 수업은 ' + cost + '회가 차감되는데 남은 횟수가 ' + (member.credits || 0) + '회예요. 학원에 문의해주세요.';
   return '';
 }
 
@@ -142,6 +143,7 @@ function renderFilters() {
     $('f-class').innerHTML = '<option value="all">전체</option>' + classes.map(c => '<option value="' + esc(c) + '">' + esc(c) + '</option>').join('');
     $('f-time').innerHTML = Object.keys(TIME_LABEL).map(k => '<option value="' + k + '">' + TIME_LABEL[k] + '</option>').join('');
   }
+  $('f-cat').innerHTML = [['all', '전체']].concat(CATS).map(c => '<button class="chip' + (catFilter === c[0] ? ' on' : '') + '" type="button" data-cat="' + c[0] + '" aria-pressed="' + (catFilter === c[0]) + '">' + esc(c[1]) + '</button>').join('');
   $('f-teacher').value = teacherFilter; $('f-class').value = classFilter; $('f-time').value = timeFilter;
 }
 
@@ -204,7 +206,7 @@ function renderWeek() {
 function renderCard(date, slot) {
   const cap = slot.cap, n = countOf(date, slot.id), full = n >= cap, left = Math.max(0, cap - n);
   const ended = isEnded(date, slot), my = myBookings(date, slot.id), k = key(date, slot.id);
-  const isOpen = openSlot === slot.id, d = parseDate(date), cost = slotCost(slot), off = isOff(slot, date);
+  const isOpen = openSlot === slot.id, d = parseDate(date), cost = slotCost(slot, sched), off = isOff(slot, date);
   // 정원은 보여주지 않고, 자리가 거의 찼을 때만 남은 자리를 알려줍니다.
   const low = !ended && !full && left <= LOW_LEFT;
   const tagText = off ? '휴강' : ended ? '종료된 수업' : (full ? '정원이 모두 찼어요' : (low ? '마감 임박 · 잔여 ' + left + '석' : '예약 가능'));
@@ -213,12 +215,14 @@ function renderCard(date, slot) {
   if (off) btn = '<button class="bookbtn" type="button" disabled>휴강</button>';
   else if (ended) btn = '<button class="bookbtn" type="button" disabled>종료</button>';
   else if (full && !my.length) btn = '<button class="bookbtn" type="button" disabled>마감</button>';
+  else if (!my.length && bookingWindowProblem(slot, date, n)) btn = '<button class="bookbtn" type="button" disabled>예약 마감</button>';
   else if (my.length) btn = '<button class="bookbtn ghost" type="button" data-slotbtn="' + esc(slot.id) + '" aria-expanded="' + isOpen + '">내 예약 보기</button>';
   else btn = '<button class="bookbtn" type="button" data-slotbtn="' + esc(slot.id) + '" aria-expanded="' + isOpen + '">예약하기</button>';
-  const tname = teacherName(sched, slot.teacher);
-  let h = '<article class="card' + (ended ? ' ended' : '') + '"><div class="top"><span class="tag' + (low || off ? ' warn' : '') + '">' + tagText + '</span>' + (cost > 1 ? '<span class="costtag">' + cost + '회 차감</span>' : '') + mark + '</div>'
+  const tname = teacherName(sched, slot.teacher), winProblem = (!off && !ended && !my.length) ? bookingWindowProblem(slot, date, n) : '';
+  let h = '<article class="card' + (ended ? ' ended' : '') + '"><div class="top"><span class="tag' + (low || off ? ' warn' : '') + '">' + tagText + '</span>' + (slot.one ? '<span class="costtag one">👤 1:1 · ' + cost + '크레딧</span>' : (cost > 1 ? '<span class="costtag">' + cost + '회 차감</span>' : '')) + mark + '</div>'
     + '<h3>' + esc(slot.name) + '</h3>'
     + '<div class="when"><span>' + (d.getUTCMonth() + 1) + '월 ' + d.getUTCDate() + '일 (' + DOW[d.getUTCDay()] + ')</span><span class="sep"></span><span>' + esc(slot.start) + ' – ' + esc(slot.end) + '</span>' + ((rooms[k] || slot.room) ? '<span class="sep"></span><span class="room' + (rooms[k] ? ' moved' : '') + '">📍 ' + esc(rooms[k] || slot.room) + (rooms[k] ? ' (변경)' : '') + '</span>' : '') + (slot.online !== false ? '<span class="sep"></span><span class="room online">💻 온라인 참여 가능</span>' : '') + '</div>'
+    + (winProblem ? '<p class="warnline">' + esc(winProblem) + '</p>' : '')
     + (topics[k] ? '<p class="topic"><b>이날의 주제</b>' + esc(topics[k]) + '</p>' : '')
     + '<div class="foot"><span class="teacher"><span class="avatar" aria-hidden="true">' + esc(tname.replace(/센세$/, '').charAt(0) || '?') + '</span><b>' + esc(tname) + '</b></span>' + btn + '</div>';
   if (isOpen && !ended && (!off || my.length)) {
@@ -298,7 +302,9 @@ async function reserve(date, slot, mode) {
   if (isEnded(date, def)) return { ok: false, text: '이미 끝난 수업입니다.' };
   if (!isOpenDate(date, today)) return { ok: false, text: '아직 오픈되지 않은 시간표입니다. ' + opensOn(date) + '부터 예약할 수 있어요.' };
   mode = mode === 'online' && def.online !== false ? 'online' : 'onsite';
-  const cost = slotCost(def);
+  const winProblem = bookingWindowProblem(def, date, (taken[key(date, slot)] || new Set()).size);
+  if (winProblem) return { ok: false, text: winProblem };
+  const cost = slotCost(def, sched);
   const problem = passProblem(date, cost);
   if (problem) return { ok: false, text: problem };
   const name = member.name, last4 = member.last4;
@@ -311,7 +317,8 @@ async function reserve(date, slot, mode) {
   // 많은 사람이 동시에 누르면 같은 좌석 번호가 겹칠 수 있어서, 실패하면 최신 빈 좌석을 다시 골라 여러 번 시도합니다.
   for (let tries = 0; tries < 8; tries++) {
     const free = freeSeats(); if (!free.length) break;
-    const n = free[Math.floor(Math.random() * free.length)];
+    // 앞쪽 번호부터 채워서(앞쪽 빈 좌석 3개 중 무작위) '이미 신청자가 있는지'를 규칙이 몇 번의 확인만으로 알 수 있게 합니다.
+    const pool = free.slice(0, 3), n = pool[Math.floor(Math.random() * pool.length)];
     tried.add(n);
     const id = k + '_' + n, batch = writeBatch(db);
     batch.set(doc(db, 'seats', id), { date, slot, n, uid, at: serverTimestamp() });
@@ -409,6 +416,11 @@ document.addEventListener('click', async e => {
     catch (err) { delete confirmCancel[b.id]; feedback[key(b.date, b.slot)] = { ok: false, text: '취소하지 못했습니다. 수업 ' + CANCEL_HOURS + '시간 이내이거나 연결이 불안정할 수 있어요. 잠시 후 다시 시도해주세요.' }; }
     render();
   }
+});
+
+document.addEventListener('click', e => {
+  const c = e.target.closest('[data-cat]'); if (!c) return;
+  catFilter = c.dataset.cat; openSlot = null; render();
 });
 
 document.addEventListener('change', e => {

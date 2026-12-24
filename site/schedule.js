@@ -12,7 +12,25 @@ export const minutesBetween = (start, end) => (+end.slice(0, 2)) * 60 + (+end.sl
 export const capForMinutes = m => (m >= 120 ? 14 : (m >= 70 ? 10 : 5));
 // 120분 이상 수업은 2회, 그 외는 1회가 차감됩니다.
 export const costForMinutes = m => (m >= 120 ? 2 : 1);
-export const slotCost = s => costForMinutes(minutesBetween(s.start, s.end));
+// 1:1 수업(s.one)은 담당 TR에게 정해 둔 1:1 크레딧(oneCredits)만큼, 그 외에는 수업 길이 규칙으로 차감됩니다.
+export function slotCost(s, sched) {
+  if (s && s.one) { const t = sched && sched.teachers && sched.teachers[s.teacher]; const c = t ? parseFloat(t.oneCredits) : 1; return c >= 0.5 ? c : 1; }
+  return costForMinutes(minutesBetween(s.start, s.end));
+}
+// 수업 분류(필터). 수업에 cat 을 지정하지 않았으면 1:1 여부와 수업명으로 추정합니다.
+export const CATS = [['starter', '영어스타터'], ['pattern', '영어패턴회화'], ['inter', 'Speaking(Inter)'], ['upper', 'Speaking(Upper)'], ['one', '1on1']];
+export function catOf(s) {
+  if (!s) return '';
+  if (s.one) return 'one';
+  if (s.cat && CATS.some(c => c[0] === s.cat)) return s.cat;
+  const n = String(s.name || '');
+  if (/1\s*:\s*1|1\s*on\s*1/i.test(n)) return 'one';
+  if (/스타터|starter/i.test(n)) return 'starter';
+  if (/패턴|pattern/i.test(n)) return 'pattern';
+  if (/upper/i.test(n)) return 'upper';
+  if (/intermediate|인터미디엇/i.test(n)) return 'inter';
+  return '';
+}
 export const defaultCap = (start, end) => capForMinutes(minutesBetween(start, end));
 
 // days: 0=일 1=월 2=화 3=수 4=목 5=금 6=토
@@ -147,4 +165,15 @@ export const isOpenDate = (date, today) => date < openLimit(today);
 export function opensOn(date) {
   const ym = shiftMonth(date.slice(0, 7), -1);
   return (+ym.slice(5, 7)) + '월 ' + OPEN_DAY + '일';
+}
+
+// 예약 가능 시간: 1:1 수업은 시작 24시간 전까지.
+// 단체 수업은 이미 신청자가 있으면 시작 직전까지, 본인이 첫 신청자라면(고정 인원이 없는 반) 시작 24시간 전까지.
+// 예약할 수 없으면 그 이유(문장)를, 가능하면 빈 문자열을 돌려줍니다.
+export const ONE_BOOK_HOURS = 24, FIRST_BOOK_HOURS = 24;
+export function bookingWindowProblem(def, date, bookedCount, now) {
+  const t = (now == null ? Date.now() : now), startMs = new Date(date + 'T' + def.start + ':00+09:00').getTime();
+  if (def.one) return t < startMs - ONE_BOOK_HOURS * 3600000 ? '' : '1:1 수업은 시작 ' + ONE_BOOK_HOURS + '시간 전까지 예약할 수 있어요.';
+  if (t < startMs - FIRST_BOOK_HOURS * 3600000) return '';
+  return bookedCount > 0 ? '' : '이 수업은 아직 신청자가 없어서 시작 ' + FIRST_BOOK_HOURS + '시간 전에 마감되었어요. (이미 신청자가 있는 수업은 시작 직전까지 가능합니다)';
 }

@@ -8,7 +8,7 @@ import { firebaseConfig, ADMIN_EMAIL } from "./firebase-config.js";
 import {
   DOW, DOW_ORDER, MAX_AHEAD, SEED, SEED_LABEL, slotList, slotsFor, isOff, teacherName, teacherIds, teachersWithSlots, daysLabel, newId,
   kstToday, shiftMonth, monthIndex, monthDays, groupByWeek, parseDate, statusOf, esc,
-  memberKey, passInfo, PASS_STATE, dotDate, minutesBetween, capForMinutes, defaultCap
+  memberKey, passInfo, PASS_STATE, dotDate, minutesBetween, capForMinutes, defaultCap, CATS
 } from "./schedule.js";
 import { initImport } from "./staff-import.js";
 
@@ -93,7 +93,7 @@ function renderSession(day, slot) {
   let seats = ''; if (isAdminView) for (let i = 0; i < slot.cap; i++) seats += '<span class="seat' + (i < n ? ' on' : '') + '"></span>';
   let h = '<div class="sess"><button class="shead" type="button" data-slot="' + esc(slot.id) + '" aria-expanded="' + isOpen + '">'
     + '<span class="time">' + esc(slot.start) + '–' + esc(slot.end) + '</span>'
-    + '<span class="sinfo"><b>' + esc(slot.name) + '</b><small>' + esc(teacherName(sched, slot.teacher)) + '</small><span class="seats" aria-hidden="true">' + seats + '</span></span>'
+    + '<span class="sinfo"><b>' + esc(slot.name) + (slot.one ? ' <span class="onetag">1:1</span>' : '') + '</b><small>' + esc(teacherName(sched, slot.teacher)) + '</small><span class="seats" aria-hidden="true">' + seats + '</span></span>'
     + '<span class="count">' + (isAdminView ? n + '/' + slot.cap : n + '명') + '<span class="pill ' + st[0] + '">' + (isOff(slot, day.date) ? '휴강' : st[1]) + '</span></span></button>';
   if (isOpen) {
     h += '<div class="sbody">' + (isOff(slot, day.date) ? '<p class="hint offnote">휴강일입니다. 학생은 예약할 수 없어요. 이미 예약한 분이 있으면 "횟수 돌려주고 취소"로 정리해주세요.</p>' : '');
@@ -237,6 +237,8 @@ function slotFormHtml() {
     + '<div class="grid2"><label>적용 시작일 (비우면 계속)<input id="sf-from" type="date" value="' + esc(cur.from || '') + '"></label>'
     + '<label>적용 종료일 (비우면 계속)<input id="sf-to" type="date" value="' + esc(cur.to || '') + '"></label></div>'
     + '<p class="hint">달이 바뀌면서 시간이 달라지는 수업은, 지난 시간표 수업의 종료일을 말일로 하고 새 수업을 다음 달 1일 시작으로 추가하세요. 그러면 이번 달 수업은 그대로 유지됩니다.</p>'
+    + '<label>분류 (학생 화면 필터)<select id="sf-cat"><option value="">자동 (수업명으로 판단)</option>' + CATS.filter(c => c[0] !== 'one').map(c => '<option value="' + c[0] + '"' + (cur.cat === c[0] ? ' selected' : '') + '>' + esc(c[1]) + '</option>').join('') + '</select></label>'
+    + '<label class="chk"><input type="checkbox" id="sf-one"' + (cur.one ? ' checked' : '') + '> 1:1 수업 (정원 1명 · 담당 TR에게 정해 둔 1:1 크레딧이 소진됩니다)</label>'
     + '<label class="chk"><input type="checkbox" id="sf-online"' + (cur.online !== false ? ' checked' : '') + '> 온라인 참여 가능 (학생이 예약할 때 현장/온라인 선택)</label>'
     + '<label>기본 강의실<input id="sf-room" maxlength="20" placeholder="예: 301호" value="' + esc(cur.room || '') + '"></label>'
     + '<div class="grid2"><label>시작<input id="sf-start" type="time" required value="' + esc(cur.start) + '"></label>'
@@ -256,7 +258,7 @@ function renderSchedule(preserve) {
   if (!teacherIds(sched).length) html += '<p class="hint">먼저 "teacher management" 탭에서 센세(TR)를 추가해주세요.</p>';
   if (!list.length) html += '<p class="empty">등록된 수업이 없습니다.</p>';
   else {
-    const liOf = s => s.id === editing ? '<li class="editing" style="display:block">' + slotFormHtml() + '</li>' : '<li' + (s.to && s.to < today ? ' class="ended"' : '') + '><span class="info"><b>' + esc(s.name) + '</b><small>' + esc(teacherName(sched, s.teacher)) + ' · ' + esc(daysLabel(s.days)) + ' ' + esc(s.start) + '–' + esc(s.end) + ' · 정원 ' + esc(s.cap) + '명' + (s.online === false ? ' · 현장만' : ' · 💻온라인 가능') + (s.room ? ' · ' + esc(s.room) : '')
+    const liOf = s => s.id === editing ? '<li class="editing" style="display:block">' + slotFormHtml() + '</li>' : '<li' + (s.to && s.to < today ? ' class="ended"' : '') + '><span class="info"><b>' + esc(s.name) + '</b><small>' + esc(teacherName(sched, s.teacher)) + ' · ' + esc(daysLabel(s.days)) + ' ' + esc(s.start) + '–' + esc(s.end) + ' · 정원 ' + esc(s.cap) + '명' + (s.one ? ' · 👤1:1' : '') + (s.online === false ? ' · 현장만' : ' · 💻온라인 가능') + (s.room ? ' · ' + esc(s.room) : '')
       + (s.from || s.to ? ' · 적용 ' + esc(s.from ? dotDate(s.from) : '처음') + ' ~ ' + esc(s.to ? dotDate(s.to) : '계속') : '') + '</small></span>'
       + '<span class="btns"><button class="act" type="button" data-editslot="' + esc(s.id) + '">수정</button>'
       + '<button class="act' + (confirmCancel['slot_' + s.id] ? ' danger' : '') + '" type="button" data-delslot="' + esc(s.id) + '">' + (confirmCancel['slot_' + s.id] ? '삭제 확인' : '삭제') + '</button></span></li>';
@@ -289,7 +291,8 @@ function renderSchedule(preserve) {
 }
 
 async function saveSlot() {
-  const name = $('sf-name').value.trim(), teacher = $('sf-teacher').value, cap = parseInt($('sf-cap').value, 10);
+  const one = $('sf-one').checked;
+  const name = $('sf-name').value.trim(), teacher = $('sf-teacher').value, cap = one ? 1 : parseInt($('sf-cap').value, 10);
   const days = DOW_ORDER.filter(d => $('sf-day-' + d).checked), start = $('sf-start').value, end = $('sf-end').value;
   if (!name) return setMsg('slot-msg', false, '수업명을 입력해주세요.');
   if (!sched.teachers[teacher]) return setMsg('slot-msg', false, '담당 센세를 골라주세요.');
@@ -302,6 +305,8 @@ async function saveSlot() {
   const before = isNew ? null : sched.slots[id];
   const next = clone(sched);
   next.slots[id] = { name, teacher, cap, days, start, end };
+  if (one) next.slots[id].one = true;
+  if ($('sf-cat').value && !one) next.slots[id].cat = $('sf-cat').value;
   const room = $('sf-room').value.trim().slice(0, 20); if (room) next.slots[id].room = room;
   if (!$('sf-online').checked) next.slots[id].online = false;
   if (from) next.slots[id].from = from;
@@ -396,9 +401,9 @@ function memberFormHtml(m) {
     + '<p class="hint">이름이나 번호를 고치면 이미 잡힌 예약도 새 이름으로 같이 옮겨집니다. 수강생이 쓰던 기기에서는 새 이름과 번호로 다시 확인해야 합니다.</p>'
     + '<div class="grid2"><label>수강 시작<input id="me-start" type="date" required value="' + esc(m.start) + '"></label>'
     + '<label>수강 종료<input id="me-end" type="date" required value="' + esc(m.end) + '"></label></div>'
-    + '<div class="grid3"><label>남은 횟수<input id="me-credits" type="number" min="0" max="999" required value="' + esc(m.credits || 0) + '"></label>'
-    + '<label>총 횟수<input id="me-total" type="number" min="0" max="999" required value="' + esc(m.total || 0) + '"></label>'
-    + '<label>횟수 추가(충전)<input id="me-add" type="number" min="0" max="999" placeholder="0"></label></div>'
+    + '<div class="grid3"><label>남은 횟수<input id="me-credits" type="number" step="0.5" min="0" max="999" required value="' + esc(m.credits || 0) + '"></label>'
+    + '<label>총 횟수<input id="me-total" type="number" step="0.5" min="0" max="999" required value="' + esc(m.total || 0) + '"></label>'
+    + '<label>횟수 추가(충전)<input id="me-add" type="number" step="0.5" min="0" max="999" placeholder="0"></label></div>'
     + '<p class="hint">"횟수 추가"에 숫자를 넣으면 남은 횟수와 총 횟수가 같이 늘어납니다.</p>'
     + '<div class="btnrow"><button class="primary" type="submit">저장</button><button id="member-edit-cancel" class="act" type="button">닫기</button></div>'
     + '<p id="member-edit-msg" class="msg" role="status"></p></form>';
@@ -463,6 +468,7 @@ function renderTeachers(preserve) {
         : '<b>' + esc(teacherName(sched, id)) + '</b>';
       return '<li><span class="info">' + nameCell
         + '<small>수업 ' + slotsOf(id) + '개 · ' + (emails.length ? emails.map(e => esc(e) + ' <button class="act" type="button" data-delemail="' + esc(e) + '" aria-label="' + esc(e) + ' 로그인 권한 삭제">×</button>').join(' ') : '로그인 계정 없음 (수강생 화면에는 표시됩니다)') + '</small></span>'
+        + '<form class="row onecr" data-onecr="' + esc(id) + '"><label>등급<input id="gr_' + esc(id) + '" maxlength="10" placeholder="예: Senior" value="' + esc((sched.teachers[id] || {}).grade || '') + '"></label><label>1:1 소진 크레딧<input id="oc_' + esc(id) + '" type="number" min="0.5" max="20" step="0.5" placeholder="1" value="' + esc((sched.teachers[id] || {}).oneCredits || '') + '"></label><button class="act" type="submit">저장</button></form>'
         + '<span class="btns"><button class="act" type="button" data-link-email="' + esc(id) + '">구글 이메일 연결</button><button class="act" type="button" data-rename-start="' + esc(id) + '">이름 변경</button>'
         + '<button class="act' + (confirmCancel['t_' + id] ? ' danger' : '') + '" type="button" data-delteacher="' + esc(id) + '">' + (confirmCancel['t_' + id] ? '삭제 확인' : '삭제') + '</button></span></li>';
     }).join('') + '</ul>';
@@ -860,8 +866,8 @@ document.addEventListener('submit', async e => {
   if (f.id === 'member-edit-form') {
     e.preventDefault();
     const start = $('me-start').value, end = $('me-end').value;
-    const add = parseInt($('me-add').value || '0', 10) || 0;
-    let credits = parseInt($('me-credits').value, 10), total = parseInt($('me-total').value, 10);
+    const add = parseFloat($('me-add').value || '0') || 0;
+    let credits = parseFloat($('me-credits').value), total = parseFloat($('me-total').value);
     if (!start || !end || start > end) return setMsg('member-edit-msg', false, '수강 종료일이 시작일보다 빠를 수 없습니다.');
     if (!(credits >= 0) || !(total >= 0) || add < 0) return setMsg('member-edit-msg', false, '횟수는 0 이상 숫자로 입력해주세요.');
     credits += add; total += add;
@@ -932,6 +938,17 @@ document.addEventListener('submit', async e => {
     if (!isEmail(email)) return setMsg('admin-msg', false, '이메일 형식이 올바르지 않습니다.');
     try { await setDoc(doc(db, 'staff', email), { role: 'admin' }); $('af-email').value = ''; setMsg('admin-msg', true, '관리자를 추가했습니다.'); }
     catch (err) { setMsg('admin-msg', false, '추가하지 못했습니다.'); }
+    return;
+  }
+  if (f.dataset && f.dataset.onecr) {
+    e.preventDefault();
+    const tid = f.dataset.onecr, oc = $('oc_' + tid).value.trim(), gr = $('gr_' + tid).value.trim().slice(0, 10);
+    if (oc && !(parseFloat(oc) >= 0.5 && parseFloat(oc) <= 20 && Math.round(parseFloat(oc) * 2) === parseFloat(oc) * 2)) { setMsg('teacher-msg', false, '1:1 소진 크레딧은 0.5 단위로 0.5~20 사이로 입력해주세요.'); return; }
+    const next = clone(sched), t = next.teachers[tid];
+    if (oc) t.oneCredits = parseFloat(oc); else delete t.oneCredits;
+    if (gr) t.grade = gr; else delete t.grade;
+    try { await setDoc(doc(db, 'config', 'schedule'), next); setMsg('teacher-msg', true, teacherName(sched, tid) + ' TR 1:1 설정을 저장했습니다.' + (oc ? ' (1:1 수업 1회에 ' + oc + '크레딧)' : '')); }
+    catch (err) { setMsg('teacher-msg', false, '저장하지 못했습니다.'); }
     return;
   }
   if (f.dataset && f.dataset.rename) {

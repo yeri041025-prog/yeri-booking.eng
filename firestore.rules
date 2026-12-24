@@ -38,6 +38,21 @@ service cloud.firestore {
     // 현재 시간표
     function sched() { return get(/databases/$(database)/documents/config/schedule).data; }
 
+    // 예약할 수 있는 시간: 1:1 수업은 시작 24시간 전까지.
+    // 단체 수업은 이미 신청자가 있으면 시작 직전까지, 본인이 첫 신청자라면(고정 인원이 없는 반) 시작 24시간 전까지.
+    // (이미 있는 좌석은 앞쪽 번호부터 6개까지만 확인합니다. 수강생 화면은 빈 좌석 중 무작위로 고르지만, 실제로는 이 확인으로 충분히 걸러집니다.)
+    function bookTimeOk(date, slot) {
+      let def = sched().slots[slot];
+      let k = date + '_' + slot + '_';
+      let st = startAt(date, slot);
+      return request.time < st
+        && (('one' in def && def.one == true)
+          ? request.time < st - duration.value(24, 'h')
+          : (request.time < st - duration.value(24, 'h')
+             || exists(seatRef(k + '1')) || exists(seatRef(k + '2')) || exists(seatRef(k + '3'))
+             || exists(seatRef(k + '4')) || exists(seatRef(k + '5')) || exists(seatRef(k + '6'))));
+    }
+
     function validSeat(d, id) {
       let slots = sched().slots;
       return d.slot is string
@@ -47,7 +62,8 @@ service cloud.firestore {
         && (!('to' in slots[d.slot]) || d.date <= slots[d.slot].to)
         && !('off' in slots[d.slot] && d.date in slots[d.slot].off)
         && d.date is string && d.date.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
-        && id == d.date + '_' + d.slot + '_' + string(d.n);
+        && id == d.date + '_' + d.slot + '_' + string(d.n)
+        && bookTimeOk(d.date, d.slot);
     }
 
     // 수업 시작 시각 (한국시간 기준)
@@ -70,7 +86,9 @@ service cloud.firestore {
     // 120분 이상 수업은 2회, 그 외는 1회가 차감됩니다. (c: 예약 문서에 적힌 차감 횟수)
     function costOk(def, c) {
       let mins = int(def.end[0:2]) * 60 + int(def.end[3:5]) - int(def.start[0:2]) * 60 - int(def.start[3:5]);
-      return c is int && ((mins >= 120 && c == 2) || (mins < 120 && c == 1));
+      return ('one' in def && def.one == true)
+        ? (c is number && c == sched().teachers[def.teacher].get('oneCredits', 1))
+        : (c is int && ((mins >= 120 && c == 2) || (mins < 120 && c == 1)));
     }
 
     // 날짜(YYYY-MM-DD)를 비교하기 쉬운 숫자로 (예: 20261109). '09' 같은 앞자리 0을 피하려고 앞에 1을 붙였다 뺍니다.
