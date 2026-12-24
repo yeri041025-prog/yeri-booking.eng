@@ -17,6 +17,10 @@ const ROWS = [
   [UP, 'upper', 'isabel', [2, 4], '10:30', '12:00', R.b], [UP, 'upper', 'isabel', [6], '14:00', '15:30', R.d],
   [ONE, 'one', 'isabel', [2, 4], '14:00', '14:50', R.b, true], [ONE, 'one', 'isabel', [3], '18:10', '19:00', R.b, true], [ONE, 'one', 'isabel', [5], '14:00', '15:30', R.d, true], [ONE, 'one', 'isabel', [5], '18:10', '19:00', R.d, true], [ONE, 'one', 'isabel', [6], '15:45', '16:30', R.d, true],
 ];
+// 현쌤 로그인 계정이 슬롯에 안 쓰는 중복 'TR'(현TR 이 두 개)에 연결돼 있으면 hyun 으로 옮기고 중복 TR 는 지움
+const dupStaff = [];
+for (const d of (await db.collection('staff').get()).docs) { const v = d.data(); if (v.role === 'teacher' && v.teacher !== 'hyun' && v.teacher !== 'isabel' && next.teachers[v.teacher] && next.teachers[v.teacher].name === next.teachers.hyun.name && !Object.values(next.slots).some(x => x.teacher === v.teacher)) dupStaff.push([d.ref, v.teacher]); }
+for (const [r, old] of dupStaff) { console.log('FIXSTAFF', r.id, old, '→ hyun'); delete next.teachers[old]; }
 const mins = (a, b) => (+b.slice(0, 2)) * 60 + (+b.slice(3)) - (+a.slice(0, 2)) * 60 - (+a.slice(3));
 const cap = m => (m >= 120 ? 14 : (m >= 70 ? 10 : 5));
 const FROM = '2027-01-01', LAST = '2026-12-31'; let ended = 0, n = 0;
@@ -28,4 +32,4 @@ for (const [name, cat, teacher, days, start, end, room, one] of ROWS) {
   next.slots[id] = s; console.log('NEW', id, teacher, days.join(''), start + '-' + end, name, room, one ? '1:1' : 'cap ' + s.cap);
 }
 console.log('SUMMARY 기존 수업 12/31 종료', ended, '건; 새 수업', n, '건', DRY ? '(DRY)' : '');
-if (!DRY) { await db.doc('config/backup_schedule_20261224').set({ saved: Date.now(), schedule: JSON.stringify(sched) }); await ref.set(next); console.log('SUMMARY 반영 완료'); }
+if (!DRY) { await db.doc('config/backup_schedule_20261224').set({ saved: Date.now(), schedule: JSON.stringify(sched) }); await ref.set(next); for (const [r] of dupStaff) await r.update({ teacher: 'hyun' }); console.log('SUMMARY 반영 완료'); }
