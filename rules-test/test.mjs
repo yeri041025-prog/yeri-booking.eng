@@ -132,7 +132,7 @@ await t('R16 환불만 따로 받으려는 시도(예약 문서 그대로) 거�
   const w1 = { name: '윈일', last4: '3333', credits: 20 }; w1.key = await memberKey(w1.name, w1.last4);
   const w2 = { name: '윈이', last4: '4444', credits: 20 }; w2.key = await memberKey(w2.name, w2.last4);
   const mk = (id, hours, one) => { const st = Date.now() + hours * 3600000, en = st + 50 * 60000; return { id, date: ymd(kst(st)), def: { name: id, teacher: 'sara', cap: one ? 1 : 10, ...(one ? { one: true } : {}), days: [0, 1, 2, 3, 4, 5, 6], start: hhmm(st), end: hhmm(en) } }; };
-  const cases = [mk('w10', 10, false), mk('w10b', 10, false), mk('w20', 30, false), mk('o20', 20, true), mk('o30', 30, true)];
+  const cases = [mk('w10', 10, false), mk('w10b', 10, false), mk('w20', 30, false), mk('o20', 8, true), mk('o30', 16, true)];
   const SAVED = JSON.parse(JSON.stringify(SCHED));
   for (const c of cases) SCHED.slots[c.id] = c.def;
   await seed([w1, w2]);
@@ -147,8 +147,8 @@ await t('R16 환불만 따로 받으려는 시도(예약 문서 그대로) 거�
   await admin(async db => { await db.doc('seats/' + w10b.date + '_w10b_2').set({ date: w10b.date, slot: 'w10b', n: 2, uid: 'someone', at: 1 }); });
   await t('W2 단체수업: 이미 신청자가 있으면 10시간 전에도 예약 성공', bookW(anon('w2'), 'w2', w2, w10b, 1), true);
   await t('W3 단체수업: 첫 신청자도 30시간 전이면 성공', bookW(anon('w1'), 'w1', w1, w20, 1), true);
-  await t('W4 1:1 수업: 시작 20시간 전이면(24시간 규칙) 거절', bookW(anon('w2'), 'w2', w2, o20, 1), false);
-  await t('W5 1:1 수업: 시작 30시간 전이면 성공', bookW(anon('w2'), 'w2', w2, o30, 1), true);
+  await t('W4 1:1 수업: 시작 8시간 전이면(12시간 규칙) 거절', bookW(anon('w2'), 'w2', w2, o20, 1), false);
+  await t('W5 1:1 수업: 시작 16시간 전이면 성공', bookW(anon('w2'), 'w2', w2, o30, 1), true);
   SCHED.teachers = SAVED.teachers; SCHED.slots = SAVED.slots;
 }
 
